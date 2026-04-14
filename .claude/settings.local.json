@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__c1fc4002-5f49-5f9d-a4e5-93c4ef5d6a75__google_drive_fetch",
+      "Read(//Users/aiagent/.claude/**)",
+      "Skill(claude-api)",
+      "Skill(claude-api:*)",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('job_agent.py'\\).read\\(\\)\\); print\\('Syntax OK'\\)\")",
+      "Bash(python3 -c \"import ast; ast.parse\\(open\\('/Users/aiagent/Projects/my-agent/job_agent.py'\\).read\\(\\)\\); print\\('Syntax OK'\\)\")",
+      "Bash(curl -s -X POST 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams' -H 'Content-Type: application/json' -d '{\"operationName\":\"ApiJobBoardWithTeams\",\"variables\":{\"organizationHostedJobsPageName\":\"fathom.video\"},\"query\":\"query ApiJobBoardWithTeams\\($organizationHostedJobsPageName: String!\\) { jobBoard: jobBoardWithTeams\\(organizationHostedJobsPageName: $organizationHostedJobsPageName\\) { jobPostings { id title teamName locationName locationNames locationTypes employmentType compensationTierSummary isListed } } }\"}')",
+      "Bash(python3 -m json.tool)",
+      "Bash(curl -s -X POST 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams' -H 'Content-Type: application/json' -d '{\"operationName\":\"ApiJobBoardWithTeams\",\"variables\":{\"organizationHostedJobsPageName\":\"fathom.video\"},\"query\":\"query ApiJobBoardWithTeams\\($organizationHostedJobsPageName: String!\\) { jobBoard: jobBoardWithTeams\\(organizationHostedJobsPageName: $organizationHostedJobsPageName\\) { jobPostings { id title employmentType compensationTierSummary locationName locationAddress } } }\"}')",
+      "Bash(curl -s -X POST 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting' -H 'Content-Type: application/json' -d '{\"operationName\":\"ApiJobPosting\",\"variables\":{\"jobPostingId\":\"50323c12-96b2-4e6a-b8ea-98f21ea6e960\"},\"query\":\"query ApiJobPosting\\($jobPostingId: String!\\) { jobPosting\\(jobPostingId: $jobPostingId\\) { id title publishedDate descriptionSections { descriptionHtml } } }\"}')",
+      "Bash(curl -s -X POST 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting' -H 'Content-Type: application/json' -d '{\"operationName\":\"ApiJobPosting\",\"variables\":{\"organizationHostedJobsPageName\":\"fathom.video\",\"jobPostingId\":\"50323c12-96b2-4e6a-b8ea-98f21ea6e960\"},\"query\":\"query ApiJobPosting\\($organizationHostedJobsPageName: String!, $jobPostingId: String!\\) { jobPosting\\(organizationHostedJobsPageName: $organizationHostedJobsPageName, jobPostingId: $jobPostingId\\) { id title publishedDate descriptionHtml } }\"}')"
+    ]
+  }
+}
