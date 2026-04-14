@@ -7,3 +7,5 @@ gspread>=6.0.0
 google-auth>=2.0.0
 google-auth-oauthlib>=1.0.0
 playwright>=1.40.0
+flask>=3.0.0
+gunicorn>=21.2.0
