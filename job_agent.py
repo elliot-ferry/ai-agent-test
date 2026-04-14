@@ -8,6 +8,7 @@ Supported platforms (direct API — no browser needed):
   • Ashby         jobs.ashbyhq.com/<company>
   • Greenhouse    boards.greenhouse.io/<company>
   • Lever         jobs.lever.co/<company>
+  • Workable      apply.workable.com/<company>
   • Generic       Any other URL (uses Playwright for JS-heavy pages)
 
 QUICK START
@@ -95,13 +96,29 @@ EMPLOYMENT_TYPE_MAP: dict[str, str] = {
 }
 
 WORK_TYPE_MAP: dict[str, str] = {
-    "Remote":  "Remote",
-    "REMOTE":  "Remote",
-    "Hybrid":  "Hybrid",
-    "HYBRID":  "Hybrid",
-    "OnSite":  "Onsite",
-    "ONSITE":  "Onsite",
-    "On-site": "Onsite",
+    "Remote":    "Remote",
+    "REMOTE":    "Remote",
+    "Hybrid":    "Hybrid",
+    "HYBRID":    "Hybrid",
+    "OnSite":    "Onsite",
+    "ONSITE":    "Onsite",
+    "On-site":   "Onsite",
+}
+
+# Workable-specific field normalisation
+WORKABLE_TYPE_MAP: dict[str, str] = {
+    "full":       "Full time",
+    "part":       "Part time",
+    "contract":   "Contract",
+    "temporary":  "Contract",
+    "internship": "Contract",
+}
+
+WORKABLE_WORKPLACE_MAP: dict[str, str] = {
+    "remote":   "Remote",
+    "hybrid":   "Hybrid",
+    "onsite":   "Onsite",
+    "physical": "Onsite",
 }
 
 
@@ -206,7 +223,46 @@ def fetch_with_playwright(url: str) -> Optional[str]:
             # domcontentloaded fires reliably; networkidle never completes on
             # sites that make continuous background XHR requests (e.g. iCIMS).
             page.goto(url, wait_until="domcontentloaded", timeout=45_000)
-            page.wait_for_timeout(2_500)  # let client-side rendering settle
+            page.wait_for_timeout(1_500)  # let initial JS run
+
+            # ── auto-dismiss cookie / consent banners ─────────────────────────
+            # Many sites block scraping until the user accepts cookies.
+            # We try common button selectors and text patterns.
+            _CONSENT_SELECTORS = [
+                "button[id*='accept']", "button[id*='cookie']",
+                "button[class*='accept']", "button[class*='cookie']",
+                "[data-testid*='accept']", "[aria-label*='Accept']",
+                "#onetrust-accept-btn-handler",
+                ".cc-accept", ".cc-btn.cc-allow",
+                "#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll",
+            ]
+            _CONSENT_TEXTS = [
+                "accept all", "accept cookies", "allow all",
+                "i agree", "agree and continue", "got it", "ok",
+            ]
+            for sel in _CONSENT_SELECTORS:
+                try:
+                    btn = page.query_selector(sel)
+                    if btn and btn.is_visible():
+                        btn.click()
+                        page.wait_for_timeout(600)
+                        break
+                except Exception:
+                    pass
+            else:
+                # Fallback: scan buttons by visible text
+                try:
+                    for btn in page.query_selector_all("button"):
+                        txt = (btn.inner_text() or "").strip().lower()
+                        if any(txt == t for t in _CONSENT_TEXTS):
+                            if btn.is_visible():
+                                btn.click()
+                                page.wait_for_timeout(600)
+                                break
+                except Exception:
+                    pass
+
+            page.wait_for_timeout(1_000)  # let content re-render after consent
 
             # ── pick the frame with the most readable text content ────────────
             # iCIMS embeds all job content inside an iframe (in_iframe=1).
@@ -315,6 +371,8 @@ def detect_platform(url: str) -> tuple[str, str]:
         return "greenhouse", slug
     if netloc == "jobs.lever.co":
         return "lever", slug
+    if netloc == "apply.workable.com":
+        return "workable", slug
     return "generic", ""
 
 
@@ -577,6 +635,138 @@ def fetch_lever_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict]:
     return jobs
 
 
+# ── Workable API ──────────────────────────────────────────────────────────────
+
+_WORKABLE_API = "https://apply.workable.com/api"
+
+# Regex patterns used to pull a salary out of free-text HTML
+_SALARY_RE = re.compile(
+    r"""
+    (?:
+        \$[\d,]+(?:\.\d+)?               # $120,000
+        (?:\s*[-–—]\s*\$[\d,]+(?:\.\d+)?)? # optional range: – $150,000
+        (?:\s*(?:USD|CAD|AUD|GBP|EUR))?  # optional currency code
+        (?:\s*/\s*(?:yr|year|hr|hour|mo|month|week|wk|annum|annually))? # period
+    )
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
+
+def _workable_extract_salary(benefits_html: str) -> str:
+    """Try to extract a salary string from Workable benefits HTML."""
+    text = html_to_plain(benefits_html)
+    matches = _SALARY_RE.findall(text)
+    if matches:
+        return " – ".join(m.strip() for m in matches[:2])
+    return ""
+
+
+def fetch_workable_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict]:
+    """
+    Fetch all Workable jobs via the public API.
+
+    Listing:  POST /api/v3/accounts/{slug}/jobs   → id, shortcode, title,
+              type, workplace, remote, location, code, published
+    Detail:   GET  /api/v2/accounts/{slug}/jobs/{shortcode}  → +description,
+              requirements, benefits (HTML)
+    """
+    print(f"  → Using Workable API for '{org_slug}'")
+
+    # ── 1. Fetch job listing ──────────────────────────────────────────────────
+    list_resp = post_json(
+        f"{_WORKABLE_API}/v3/accounts/{org_slug}/jobs",
+        {"query": "", "location": [], "department": [], "worktype": [], "remote": []},
+    )
+    if not list_resp:
+        print("  ⚠  Workable listing API returned nothing.")
+        return []
+
+    postings = list_resp.get("results", [])
+    print(f"  ✓ Workable API: {len(postings)} job postings found")
+
+    jobs: list[dict] = []
+
+    for i, p in enumerate(postings, 1):
+        shortcode = p.get("shortcode", "")
+        job_url   = f"https://apply.workable.com/{org_slug}/j/{shortcode}/"
+        title     = p.get("title", "")
+
+        # Location — prefer city + region; fall back to country
+        loc    = p.get("location") or {}
+        city   = loc.get("city", "").strip()
+        region = loc.get("region", "").strip()
+        if not region:
+            region = loc.get("country", "").strip()
+        location = f"{city}, {region}".strip(", ") if city else region
+
+        # Employment & work type
+        employment_type = WORKABLE_TYPE_MAP.get(p.get("type") or "", "")
+        work_type       = WORKABLE_WORKPLACE_MAP.get(
+            (p.get("workplace") or "").lower(), ""
+        )
+        if not work_type and p.get("remote"):
+            work_type = "Remote"
+
+        # Date posted
+        date_posted = (p.get("published") or "")[:10]
+
+        # Internal job code (Workable's own shortcode vs company's req code)
+        job_code = p.get("code") or shortcode
+
+        # ── 2. Fetch detail for description + benefits/salary ─────────────────
+        print(f"  [{i:>3}/{len(postings)}] {title}  ({shortcode})")
+        description = ""
+        salary      = ""
+
+        detail_resp = fetch(f"{_WORKABLE_API}/v2/accounts/{org_slug}/jobs/{shortcode}")
+        if detail_resp:
+            d = detail_resp.json()
+
+            # Build full description from all text sections
+            desc_html  = d.get("description", "") or ""
+            req_html   = d.get("requirements", "") or ""
+            ben_html   = d.get("benefits", "") or ""
+
+            parts = []
+            if desc_html:
+                parts.append(html_to_plain(desc_html))
+            if req_html:
+                parts.append("Requirements:\n" + html_to_plain(req_html))
+            if ben_html:
+                parts.append("Benefits:\n" + html_to_plain(ben_html))
+            description = "\n\n".join(filter(None, parts))
+
+            # Try to pull salary from benefits text
+            if ben_html:
+                salary = _workable_extract_salary(ben_html)
+
+            # Detail may refine employment/workplace
+            if not employment_type:
+                employment_type = WORKABLE_TYPE_MAP.get(d.get("type") or "", "")
+            if not work_type:
+                work_type = WORKABLE_WORKPLACE_MAP.get(
+                    (d.get("workplace") or "").lower(), ""
+                )
+
+        jobs.append({
+            "title":           title,
+            "location":        location,
+            "employment_type": employment_type,
+            "work_type":       work_type,
+            "salary":          salary,
+            "description":     description,
+            "date_posted":     date_posted,
+            "job_code":        job_code,
+            "url":             job_url,
+        })
+
+        if i < len(postings):
+            time.sleep(REQUEST_DELAY * 0.5)  # Workable API is permissive
+
+    return jobs
+
+
 # ── Claude extraction (generic / fallback) ────────────────────────────────────
 
 def _claude_extract(
@@ -831,6 +1021,8 @@ def main() -> None:
         jobs = fetch_greenhouse_jobs(org_slug, client)
     elif platform == "lever":
         jobs = fetch_lever_jobs(org_slug, client)
+    elif platform == "workable":
+        jobs = fetch_workable_jobs(org_slug, client)
     else:
         jobs = scrape_generic_site(url, client)
 

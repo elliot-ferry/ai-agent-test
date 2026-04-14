@@ -11,7 +11,12 @@
       "Bash(python3 -m json.tool)",
       "Bash(curl -s -X POST 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams' -H 'Content-Type: application/json' -d '{\"operationName\":\"ApiJobBoardWithTeams\",\"variables\":{\"organizationHostedJobsPageName\":\"fathom.video\"},\"query\":\"query ApiJobBoardWithTeams\\($organizationHostedJobsPageName: String!\\) { jobBoard: jobBoardWithTeams\\(organizationHostedJobsPageName: $organizationHostedJobsPageName\\) { jobPostings { id title employmentType compensationTierSummary locationName locationAddress } } }\"}')",
       "Bash(curl -s -X POST 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting' -H 'Content-Type: application/json' -d '{\"operationName\":\"ApiJobPosting\",\"variables\":{\"jobPostingId\":\"50323c12-96b2-4e6a-b8ea-98f21ea6e960\"},\"query\":\"query ApiJobPosting\\($jobPostingId: String!\\) { jobPosting\\(jobPostingId: $jobPostingId\\) { id title publishedDate descriptionSections { descriptionHtml } } }\"}')",
-      "Bash(curl -s -X POST 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting' -H 'Content-Type: application/json' -d '{\"operationName\":\"ApiJobPosting\",\"variables\":{\"organizationHostedJobsPageName\":\"fathom.video\",\"jobPostingId\":\"50323c12-96b2-4e6a-b8ea-98f21ea6e960\"},\"query\":\"query ApiJobPosting\\($organizationHostedJobsPageName: String!, $jobPostingId: String!\\) { jobPosting\\(organizationHostedJobsPageName: $organizationHostedJobsPageName, jobPostingId: $jobPostingId\\) { id title publishedDate descriptionHtml } }\"}')"
+      "Bash(curl -s -X POST 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting' -H 'Content-Type: application/json' -d '{\"operationName\":\"ApiJobPosting\",\"variables\":{\"organizationHostedJobsPageName\":\"fathom.video\",\"jobPostingId\":\"50323c12-96b2-4e6a-b8ea-98f21ea6e960\"},\"query\":\"query ApiJobPosting\\($organizationHostedJobsPageName: String!, $jobPostingId: String!\\) { jobPosting\\(organizationHostedJobsPageName: $organizationHostedJobsPageName, jobPostingId: $jobPostingId\\) { id title publishedDate descriptionHtml } }\"}')",
+      "Bash(curl -s \"https://apply.workable.com/api/v3/accounts/actionstep/jobs/CD894EBF89\")",
+      "Bash(curl -s \"https://apply.workable.com/api/v1/widget/accounts/actionstep/jobs\")",
+      "Bash(curl -s \"https://apply.workable.com/api/v3/accounts/actionstep/jobs/CD894EBF89?details=true\")",
+      "Bash(curl -s \"https://apply.workable.com/api/v3/accounts/actionstep/jobs\")",
+      "Bash(python3 -)"
     ]
   }
 }
