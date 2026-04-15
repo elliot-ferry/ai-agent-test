@@ -188,9 +188,9 @@ def download_csv(job_id: str):
         return "Job not found or not complete", 404
 
     fields = ["title", "location", "employment_type", "work_type",
-              "salary", "description", "date_posted", "job_code", "url"]
+              "base_pay", "total_compensation", "description", "date_posted", "job_code", "url"]
     headers = ["Job Title", "Location", "Employment Type", "Work Type",
-               "Salary", "Job Description", "Date Posted", "Job Code", "URL"]
+               "Base Pay", "Total Compensation", "Job Description", "Date Posted", "Job Code", "URL"]
 
     buf = io.StringIO()
     w   = csv.writer(buf)
@@ -285,7 +285,8 @@ _HTML = """<!DOCTYPE html>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Location</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Employment</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Work Type</th>
-              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Salary</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Base Pay</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Comp</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Date Posted</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Job Code</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Description</th>
@@ -362,7 +363,8 @@ _HTML = """<!DOCTYPE html>
           <td class="px-4 py-3 text-gray-600 whitespace-nowrap">${esc(j.location)}</td>
           <td class="px-4 py-3 text-gray-600 whitespace-nowrap">${badge(j.employment_type, "blue")}</td>
           <td class="px-4 py-3 text-gray-600 whitespace-nowrap">${badge(j.work_type, "purple")}</td>
-          <td class="px-4 py-3 text-gray-600 whitespace-nowrap">${esc(j.salary)}</td>
+          <td class="px-4 py-3 text-gray-600 whitespace-nowrap">${esc(j.base_pay)}</td>
+          <td class="px-4 py-3 text-gray-600 whitespace-nowrap">${esc(j.total_compensation)}</td>
           <td class="px-4 py-3 text-gray-500 whitespace-nowrap">${esc(j.date_posted)}</td>
           <td class="px-4 py-3 text-gray-500 font-mono text-xs">${esc(j.job_code)}</td>
           <td class="px-4 py-3 text-gray-500 text-xs max-w-xs">${esc(j.description)}</td>

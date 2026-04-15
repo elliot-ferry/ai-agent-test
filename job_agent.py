@@ -72,7 +72,8 @@ SHEET_HEADERS = [
     "Location (City, State)",
     "Employment Type",
     "Work Type",
-    "Salary",
+    "Base Pay",
+    "Total Compensation",
     "Job Description",
     "Date Posted",
     "Job Code",
@@ -139,14 +140,25 @@ class DiscoveredLinks(BaseModel):
 
 
 class JobPosting(BaseModel):
-    title:           str = Field("", description="Job title exactly as stated")
-    location:        str = Field("", description="City, State format. 'Remote' if fully remote.")
-    employment_type: str = Field("", description="One of: 'Full time', 'Part time', 'Contract'")
-    work_type:       str = Field("", description="One of: 'Onsite', 'Remote', 'Hybrid'")
-    salary:          str = Field("", description="Salary or range with currency (e.g. '$80K–$100K/yr')")
-    description:     str = Field("", description="Complete job description text")
-    date_posted:     str = Field("", description="Posting date from datePosted JSON-LD or page. ISO preferred.")
-    job_code:        str = Field("", description="Requisition/Job ID code (e.g. REQ-1234). Empty if none.")
+    title:              str = Field("", description="Job title exactly as stated")
+    location:           str = Field("", description=(
+        "City, State format. Multiple locations separated by ' | ' "
+        "(e.g. 'Austin, TX | Tampa, FL | Carpinteria, CA'). "
+        "'Remote' if fully remote with no office."
+    ))
+    employment_type:    str = Field("", description="One of: 'Full time', 'Part time', 'Contract'")
+    work_type:          str = Field("", description="One of: 'Onsite', 'Remote', 'Hybrid'")
+    base_pay:           str = Field("", description=(
+        "Base salary or hourly rate before bonuses/equity, with currency and period "
+        "(e.g. '$80K–$100K/yr' or '$22–$31/hr'). Empty if not stated."
+    ))
+    total_compensation: str = Field("", description=(
+        "On-target earnings, total comp, or OTE including bonuses/commissions/equity "
+        "(e.g. '$68K–$93.5K OTE/yr'). Empty if not stated separately from base pay."
+    ))
+    description:        str = Field("", description="Complete job description text")
+    date_posted:        str = Field("", description="Posting date from datePosted JSON-LD or page. ISO preferred.")
+    job_code:           str = Field("", description="Requisition/Job ID code (e.g. REQ-1234). Empty if none.")
 
 
 # ── Generic HTTP helpers ──────────────────────────────────────────────────────
@@ -458,7 +470,7 @@ def fetch_ashby_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict]:
 
         emp_type  = EMPLOYMENT_TYPE_MAP.get(p.get("employmentType", ""), p.get("employmentType", ""))
         work_type = _ashby_work_type(p.get("locationName", ""))
-        salary    = p.get("compensationTierSummary") or ""
+        base_pay  = p.get("compensationTierSummary") or ""
 
         # ── 2. Fetch individual job for description + published date ──────────
         print(f"  [{i:>3}/{len(postings)}] {p.get('title', '')}  ({job_id})")
@@ -496,14 +508,15 @@ def fetch_ashby_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict]:
                         date_posted = extracted.date_posted
 
         jobs.append({
-            "title":           p.get("title", ""),
-            "location":        location,
-            "employment_type": emp_type,
-            "work_type":       work_type,
-            "salary":          salary,
-            "description":     description,
-            "date_posted":     date_posted,
-            "job_code":        job_id,
+            "title":              p.get("title", ""),
+            "location":           location,
+            "employment_type":    emp_type,
+            "work_type":          work_type,
+            "base_pay":           base_pay,
+            "total_compensation": "",
+            "description":        description,
+            "date_posted":        date_posted,
+            "job_code":           job_id,
             "url":             job_url,
         })
 
@@ -559,15 +572,16 @@ def fetch_greenhouse_jobs(org_slug: str, client: anthropic.Anthropic) -> list[di
 
         print(f"  [{i:>3}/{len(postings)}] {title}")
         jobs.append({
-            "title":           title,
-            "location":        location,
-            "employment_type": employment_type,
-            "work_type":       work_type,
-            "salary":          "",
-            "description":     description,
-            "date_posted":     date_posted,
-            "job_code":        job_id,
-            "url":             job_url,
+            "title":              title,
+            "location":           location,
+            "employment_type":    employment_type,
+            "work_type":          work_type,
+            "base_pay":           "",
+            "total_compensation": "",
+            "description":        description,
+            "date_posted":        date_posted,
+            "job_code":           job_id,
+            "url":                job_url,
         })
 
         if i < len(postings):
@@ -618,15 +632,16 @@ def fetch_lever_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict]:
 
         print(f"  [{i:>3}/{len(postings)}] {title}")
         jobs.append({
-            "title":           title,
-            "location":        location,
-            "employment_type": emp_type,
-            "work_type":       "",
-            "salary":          "",
-            "description":     description,
-            "date_posted":     date_posted,
-            "job_code":        job_id,
-            "url":             job_url,
+            "title":              title,
+            "location":           location,
+            "employment_type":    emp_type,
+            "work_type":          "",
+            "base_pay":           "",
+            "total_compensation": "",
+            "description":        description,
+            "date_posted":        date_posted,
+            "job_code":           job_id,
+            "url":                job_url,
         })
 
         if i < len(postings):
@@ -653,13 +668,42 @@ _SALARY_RE = re.compile(
 )
 
 
-def _workable_extract_salary(benefits_html: str) -> str:
-    """Try to extract a salary string from Workable benefits HTML."""
-    text = html_to_plain(benefits_html)
-    matches = _SALARY_RE.findall(text)
-    if matches:
-        return " – ".join(m.strip() for m in matches[:2])
-    return ""
+def _workable_extract_pay(benefits_html: str) -> tuple[str, str]:
+    """
+    Extract (base_pay, total_compensation) from Workable benefits HTML.
+
+    Tries to classify each salary amount by the surrounding text:
+    • Lines mentioning 'base', 'salary', 'hourly', '/hr'   → base_pay
+    • Lines mentioning 'OTE', 'on target', 'total', 'bonus' → total_compensation
+    • First unclassified amount falls back to base_pay.
+    """
+    text  = html_to_plain(benefits_html)
+    lines = text.splitlines()
+
+    base_pay  = ""
+    total_comp = ""
+
+    for line in lines:
+        amounts = _SALARY_RE.findall(line)
+        if not amounts:
+            continue
+        amount_str = " – ".join(m.strip() for m in amounts[:2])
+        lower = line.lower()
+        if any(k in lower for k in ("base", "hourly", "/hr", "per hour", "salary")):
+            if not base_pay:
+                base_pay = amount_str
+        elif any(k in lower for k in ("ote", "on target", "on-target", "total comp",
+                                      "incentive", "bonus", "commission", "variable")):
+            if not total_comp:
+                total_comp = amount_str
+        else:
+            # First unclassified amount → base pay; second → total comp
+            if not base_pay:
+                base_pay = amount_str
+            elif not total_comp:
+                total_comp = amount_str
+
+    return base_pay, total_comp
 
 
 def fetch_workable_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict]:
@@ -692,13 +736,17 @@ def fetch_workable_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict
         job_url   = f"https://apply.workable.com/{org_slug}/j/{shortcode}/"
         title     = p.get("title", "")
 
-        # Location — prefer city + region; fall back to country
-        loc    = p.get("location") or {}
-        city   = loc.get("city", "").strip()
-        region = loc.get("region", "").strip()
-        if not region:
-            region = loc.get("country", "").strip()
-        location = f"{city}, {region}".strip(", ") if city else region
+        # Location — use the `locations` array when present (supports multi-location jobs);
+        # fall back to the single `location` object.
+        def _fmt_loc(loc: dict) -> str:
+            city   = loc.get("city", "").strip()
+            region = loc.get("region", "").strip() or loc.get("country", "").strip()
+            return f"{city}, {region}".strip(", ") if city else region
+
+        locs_arr = [l for l in (p.get("locations") or []) if not l.get("hidden")]
+        if not locs_arr:
+            locs_arr = [p.get("location") or {}]
+        location = " | ".join(filter(None, (_fmt_loc(l) for l in locs_arr)))
 
         # Employment & work type
         employment_type = WORKABLE_TYPE_MAP.get(p.get("type") or "", "")
@@ -714,19 +762,20 @@ def fetch_workable_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict
         # Internal job code (Workable's own shortcode vs company's req code)
         job_code = p.get("code") or shortcode
 
-        # ── 2. Fetch detail for description + benefits/salary ─────────────────
+        # ── 2. Fetch detail for description + pay ────────────────────────────
         print(f"  [{i:>3}/{len(postings)}] {title}  ({shortcode})")
         description = ""
-        salary      = ""
+        base_pay    = ""
+        total_comp  = ""
 
         detail_resp = fetch(f"{_WORKABLE_API}/v2/accounts/{org_slug}/jobs/{shortcode}")
         if detail_resp:
             d = detail_resp.json()
 
             # Build full description from all text sections
-            desc_html  = d.get("description", "") or ""
-            req_html   = d.get("requirements", "") or ""
-            ben_html   = d.get("benefits", "") or ""
+            desc_html = d.get("description", "") or ""
+            req_html  = d.get("requirements", "") or ""
+            ben_html  = d.get("benefits", "") or ""
 
             parts = []
             if desc_html:
@@ -737,9 +786,9 @@ def fetch_workable_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict
                 parts.append("Benefits:\n" + html_to_plain(ben_html))
             description = "\n\n".join(filter(None, parts))
 
-            # Try to pull salary from benefits text
+            # Extract base pay and total compensation from benefits text
             if ben_html:
-                salary = _workable_extract_salary(ben_html)
+                base_pay, total_comp = _workable_extract_pay(ben_html)
 
             # Detail may refine employment/workplace
             if not employment_type:
@@ -750,15 +799,16 @@ def fetch_workable_jobs(org_slug: str, client: anthropic.Anthropic) -> list[dict
                 )
 
         jobs.append({
-            "title":           title,
-            "location":        location,
-            "employment_type": employment_type,
-            "work_type":       work_type,
-            "salary":          salary,
-            "description":     description,
-            "date_posted":     date_posted,
-            "job_code":        job_code,
-            "url":             job_url,
+            "title":              title,
+            "location":           location,
+            "employment_type":    employment_type,
+            "work_type":          work_type,
+            "base_pay":           base_pay,
+            "total_compensation": total_comp,
+            "description":        description,
+            "date_posted":        date_posted,
+            "job_code":           job_code,
+            "url":                job_url,
         })
 
         if i < len(postings):
@@ -778,10 +828,16 @@ def _claude_extract(
         "Guidelines:\n"
         "• date_posted — check JSON-LD 'datePosted' first, then any visible date.\n"
         "• job_code — look for 'Requisition ID', 'Job ID', 'Req #', 'JR-', 'R-0', etc.\n"
-        "• location — 'City, State' format; 'Remote' if fully remote.\n"
+        "• location — 'City, State' format. If multiple offices/locations are listed, "
+        "  separate each with ' | ' (e.g. 'Austin, TX | Tampa, FL | Carpinteria, CA'). "
+        "  Use JSON-LD jobLocation array if present. 'Remote' only if fully remote with no office.\n"
         "• employment_type — normalize to 'Full time', 'Part time', or 'Contract'.\n"
         "• work_type — normalize to 'Onsite', 'Remote', or 'Hybrid'.\n"
-        "• salary — include currency + period (e.g. '$90K–$120K/yr').\n"
+        "• base_pay — base salary or hourly rate BEFORE bonuses/equity, with currency + period "
+        "  (e.g. '$22–$31/hr', '$80K–$100K/yr'). Look for 'Base Pay Range', 'Base Salary', etc.\n"
+        "• total_compensation — OTE, on-target earnings, or total comp INCLUDING bonuses/equity "
+        "  (e.g. '$68K–$93.5K OTE/yr'). Look for 'On Target Earning', 'OTE', 'Total Comp', etc. "
+        "  Leave empty if not stated separately from base pay.\n"
         "• description — full job description text.\n"
         "• Use empty string for any field not found.\n\n"
         f"PAGE CONTENT:\n{page_content}"
@@ -942,7 +998,7 @@ def setup_google_sheets(credentials_file: str, sheet_name: str):
     spreadsheet = gc.create(sheet_name)
     ws = spreadsheet.sheet1
     ws.update([SHEET_HEADERS], "A1")
-    ws.format("A1:I1", {"textFormat": {"bold": True}})
+    ws.format("A1:J1", {"textFormat": {"bold": True}})
     return spreadsheet, ws
 
 
@@ -953,7 +1009,8 @@ def write_rows(worksheet, jobs: list[dict]) -> None:
             j.get("location", ""),
             j.get("employment_type", ""),
             j.get("work_type", ""),
-            j.get("salary", ""),
+            j.get("base_pay", ""),
+            j.get("total_compensation", ""),
             (j.get("description") or "")[:MAX_DESCRIPTION_LEN],
             j.get("date_posted", ""),
             j.get("job_code", ""),
@@ -975,7 +1032,7 @@ def save_locally(jobs: list[dict]) -> tuple[str, str]:
         json.dump(jobs, f, indent=2, ensure_ascii=False)
 
     fields = ["title", "location", "employment_type", "work_type",
-              "salary", "description", "date_posted", "job_code", "url"]
+              "base_pay", "total_compensation", "description", "date_posted", "job_code", "url"]
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
